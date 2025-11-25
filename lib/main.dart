@@ -150,17 +150,24 @@ class _MyAppState extends State<MyApp> {
 
   @override
   Widget build(BuildContext context) {
+    const Color scaffoldColor = Colors.black;
+    const Color surfaceColor = Color(0xFF121212);
+    const Color cardColor = Color(0xFF181818);
+    const Color inputFillColor = Color(0xFF1C1C1C);
+    const Color borderColor = Color(0xFF2A2A2A);
+
     final ColorScheme colorScheme = ColorScheme.fromSeed(
       seedColor: Colors.black,
-      brightness: Brightness.light,
+      brightness: Brightness.dark,
     ).copyWith(
-      primary: Colors.black,
-      onPrimary: Colors.white,
-      surface: Colors.white,
-      onSurface: Colors.black87,
+      primary: Colors.white,
+      onPrimary: Colors.black,
+      surface: surfaceColor,
+      onSurface: Colors.white,
     );
     final ThemeData baseTheme = ThemeData(
       colorScheme: colorScheme,
+      scaffoldBackgroundColor: scaffoldColor,
       useMaterial3: true,
     );
     final TextTheme readableTextTheme = baseTheme.textTheme.copyWith(
@@ -195,10 +202,10 @@ class _MyAppState extends State<MyApp> {
       child: MaterialApp.router(
         title: 'Lab Tool',
         theme: baseTheme.copyWith(
-          scaffoldBackgroundColor: const Color(0xFFF5F7FB),
+          scaffoldBackgroundColor: scaffoldColor,
           textTheme: readableTextTheme,
           appBarTheme: baseTheme.appBarTheme.copyWith(
-            backgroundColor: Colors.white,
+            backgroundColor: scaffoldColor,
             foregroundColor: colorScheme.onSurface,
             elevation: 0,
             centerTitle: false,
@@ -207,24 +214,24 @@ class _MyAppState extends State<MyApp> {
             titleTextStyle: readableTextTheme.titleLarge,
           ),
           cardTheme: baseTheme.cardTheme.copyWith(
-            color: Colors.white,
+            color: cardColor,
             elevation: 1,
             margin: EdgeInsets.zero,
-            surfaceTintColor: Colors.white,
+            surfaceTintColor: Colors.transparent,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
             ),
           ),
           inputDecorationTheme: baseTheme.inputDecorationTheme.copyWith(
             filled: true,
-            fillColor: Colors.white,
+            fillColor: inputFillColor,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide(color: colorScheme.outlineVariant),
+              borderSide: const BorderSide(color: borderColor),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide(color: colorScheme.outlineVariant),
+              borderSide: const BorderSide(color: borderColor),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(14),
@@ -241,11 +248,12 @@ class _MyAppState extends State<MyApp> {
             ),
           ),
           dividerTheme: baseTheme.dividerTheme.copyWith(
-            color: colorScheme.outlineVariant,
+            color: borderColor,
             thickness: 1,
             space: 32,
           ),
           snackBarTheme: baseTheme.snackBarTheme.copyWith(
+            backgroundColor: surfaceColor,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
@@ -254,7 +262,12 @@ class _MyAppState extends State<MyApp> {
           navigationBarTheme: baseTheme.navigationBarTheme.copyWith(
             height: 68,
             labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            surfaceTintColor: Colors.white,
+            backgroundColor: scaffoldColor,
+            surfaceTintColor: Colors.transparent,
+            indicatorColor: Colors.white10,
+          ),
+          drawerTheme: baseTheme.drawerTheme.copyWith(
+            backgroundColor: surfaceColor,
           ),
         ),
         routerConfig: _router,

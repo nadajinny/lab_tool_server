@@ -1,13 +1,21 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:mime/mime.dart';
 import 'package:provider/provider.dart';
 
 import '../controllers/project_controller.dart';
 import '../controllers/project_task_controller.dart';
 import '../models/group.dart';
 import '../models/project.dart';
+import '../models/project_file.dart';
+import '../models/project_note.dart';
 import '../models/task.dart';
 import '../services/project_service.dart';
 import '../services/task_service.dart';
+import '../services/project_file_service.dart' as project_file_service;
+import '../services/project_note_service.dart' as project_note_service;
 import '../state/auth_store.dart';
 import '../state/group_store.dart';
 import '../widgets/group_scoped_widgets.dart';
@@ -16,6 +24,7 @@ import '../widgets/projects/create_project_dialog.dart';
 import '../widgets/projects/create_task_dialog.dart';
 import '../widgets/projects/project_detail_panel.dart';
 import '../widgets/projects/project_sidebar.dart';
+import '../widgets/projects/create_project_note_dialog.dart';
 import 'task_detail_page.dart';
 
 class ProjectsPage extends StatelessWidget {
@@ -82,8 +91,9 @@ class _ProjectsBody extends StatelessWidget {
       );
     }
 
-    final Iterable<Group> targetGroups =
-        viewingAll ? groups : <Group>[currentGroup!];
+    final Iterable<Group> targetGroups = viewingAll
+        ? groups
+        : <Group>[currentGroup!];
 
     return Column(
       children: targetGroups
@@ -108,15 +118,23 @@ class ProjectsForGroup extends StatefulWidget {
 }
 
 class _ProjectsForGroupState extends State<ProjectsForGroup> {
-  final TextEditingController _assigneeFilterController = TextEditingController();
+  final TextEditingController _assigneeFilterController =
+      TextEditingController();
 
   List<Project> _projects = const <Project>[];
   List<Task> _tasks = const <Task>[];
+  List<ProjectNote> _notes = const <ProjectNote>[];
+  List<ProjectFile> _files = const <ProjectFile>[];
   String? _selectedProjectId;
   bool _isFetching = false;
   bool _isLoadingTasks = false;
+  bool _isLoadingNotes = false;
+  bool _isLoadingFiles = false;
+  bool _isUploadingFile = false;
   String? _errorMessage;
   String? _taskErrorMessage;
+  String? _notesErrorMessage;
+  String? _filesErrorMessage;
   ProjectTaskFilterState _taskFilters = const ProjectTaskFilterState();
   ProjectTaskSortField _taskSortField = ProjectTaskSortField.dueDate;
   bool _isTaskSortAscending = true;
@@ -140,7 +158,11 @@ class _ProjectsForGroupState extends State<ProjectsForGroup> {
       setState(() {
         _projects = const <Project>[];
         _tasks = const <Task>[];
+        _notes = const <ProjectNote>[];
+        _files = const <ProjectFile>[];
         _selectedProjectId = null;
+        _notesErrorMessage = null;
+        _filesErrorMessage = null;
       });
       _loadProjects();
     }
@@ -169,9 +191,12 @@ class _ProjectsForGroupState extends State<ProjectsForGroup> {
       });
       if (result.selectedProjectId != null) {
         await _loadTasksForProject(result.selectedProjectId!);
+        await _loadProjectOverview(result.selectedProjectId!);
       } else {
         setState(() {
           _tasks = const <Task>[];
+          _notes = const <ProjectNote>[];
+          _files = const <ProjectFile>[];
         });
       }
     } catch (error, stackTrace) {
@@ -211,9 +236,9 @@ class _ProjectsForGroupState extends State<ProjectsForGroup> {
         currentUserId: userId,
       );
       if (!mounted) return '화면 상태가 유효하지 않습니다.';
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('새 프로젝트가 생성되었습니다.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('새 프로젝트가 생성되었습니다.')));
       await _loadProjects();
       return null;
     } catch (error, stackTrace) {
@@ -238,13 +263,247 @@ class _ProjectsForGroupState extends State<ProjectsForGroup> {
     );
   }
 
+  Future<void> _loadProjectOverview(String projectId) async {
+    await Future.wait([
+      _loadNotesForProject(projectId),
+      _loadFilesForProject(projectId),
+    ]);
+  }
+
+  Future<void> _loadNotesForProject(String projectId) async {
+    setState(() {
+      _isLoadingNotes = true;
+      _notesErrorMessage = null;
+    });
+    try {
+      final notes = await project_note_service.getProjectNotes(projectId);
+      if (!mounted) return;
+      setState(() {
+        _notes = notes;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Failed to fetch project notes: $error\n$stackTrace');
+      if (!mounted) return;
+      setState(() {
+        _notesErrorMessage = '프로젝트 노트를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoadingNotes = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _loadFilesForProject(String projectId) async {
+    setState(() {
+      _isLoadingFiles = true;
+      _filesErrorMessage = null;
+    });
+    try {
+      final files = await project_file_service.getProjectFiles(projectId);
+      if (!mounted) return;
+      setState(() {
+        _files = files;
+      });
+    } catch (error, stackTrace) {
+      debugPrint('Failed to fetch project files: $error\n$stackTrace');
+      if (!mounted) return;
+      setState(() {
+        _filesErrorMessage = '프로젝트 파일을 불러오지 못했습니다. 잠시 후 다시 시도해주세요.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoadingFiles = false;
+        });
+      }
+    }
+  }
+
+  Future<String?> _createProjectNote({
+    required String title,
+    required String content,
+  }) async {
+    final String? projectId = _selectedProjectId;
+    if (projectId == null) {
+      return '노트를 저장할 프로젝트를 먼저 선택해주세요.';
+    }
+    final authStore = context.read<AuthStore>();
+    final String? userId = authStore.user?.uid;
+    if (userId == null) {
+      return '로그인 후 노트를 추가할 수 있습니다.';
+    }
+    try {
+      await project_note_service.addProjectNote(
+        projectId: projectId,
+        title: title,
+        content: content,
+        userId: userId,
+      );
+      if (!mounted) return '화면 상태가 유효하지 않습니다.';
+      await _loadNotesForProject(projectId);
+      if (!mounted) return '화면 상태가 유효하지 않습니다.';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('새 노트가 저장되었습니다.')));
+      return null;
+    } catch (error, stackTrace) {
+      debugPrint('Failed to create project note: $error\n$stackTrace');
+      return '노트를 저장하는 중 오류가 발생했습니다.';
+    }
+  }
+
+  Future<void> _showCreateNoteDialog() async {
+    final String? projectId = _selectedProjectId;
+    if (projectId == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('먼저 노트를 추가할 프로젝트를 선택해주세요.')));
+      return;
+    }
+    await showProjectNoteDialog(
+      context: context,
+      onSubmit: ({required String title, required String content}) {
+        return _createProjectNote(title: title, content: content);
+      },
+    );
+  }
+
+  Future<void> _deleteProjectNote(ProjectNote note) async {
+    final String? projectId = _selectedProjectId;
+    if (projectId == null) return;
+    try {
+      await project_note_service.deleteProjectNote(
+        projectId: projectId,
+        noteId: note.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _notes = _notes.where((item) => item.id != note.id).toList();
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('노트를 삭제했습니다.')));
+    } catch (error, stackTrace) {
+      debugPrint('Failed to delete project note: $error\n$stackTrace');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('노트를 삭제하지 못했습니다. 다시 시도해주세요.')),
+      );
+    }
+  }
+
+  Future<void> _pickAndUploadFile() async {
+    final String? projectId = _selectedProjectId;
+    final messenger = ScaffoldMessenger.of(context);
+    if (projectId == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('파일을 업로드할 프로젝트를 먼저 선택해주세요.')),
+      );
+      return;
+    }
+    final authStore = context.read<AuthStore>();
+    final String? userId = authStore.user?.uid;
+    if (userId == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('로그인 후 파일을 업로드할 수 있습니다.')),
+      );
+      return;
+    }
+    final result = await FilePicker.platform.pickFiles(withData: true);
+    if (result == null || result.files.isEmpty) {
+      return;
+    }
+    final picked = result.files.first;
+    final Uint8List? bytes = picked.bytes;
+    if (bytes == null) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('${picked.name} 파일 데이터를 읽을 수 없습니다.')),
+      );
+      return;
+    }
+    const int maxBytes = 15 * 1024 * 1024;
+    if (picked.size > maxBytes) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('최대 15MB 이하의 파일만 업로드할 수 있습니다.')),
+      );
+      return;
+    }
+    setState(() {
+      _isUploadingFile = true;
+      _filesErrorMessage = null;
+    });
+    try {
+      await project_file_service.uploadProjectFile(
+        projectId: projectId,
+        fileName: picked.name,
+        data: bytes,
+        contentType: _contentTypeForFile(picked),
+        userId: userId,
+      );
+      if (!mounted) return;
+      await _loadFilesForProject(projectId);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('${picked.name} 업로드가 완료되었습니다.')),
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Failed to upload project file: $error\n$stackTrace');
+      if (!mounted) return;
+      setState(() {
+        _filesErrorMessage = '파일 업로드에 실패했습니다. 잠시 후 다시 시도해주세요.';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isUploadingFile = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _deleteProjectFile(ProjectFile file) async {
+    final String? projectId = _selectedProjectId;
+    if (projectId == null) return;
+    try {
+      await project_file_service.deleteProjectFile(
+        projectId: projectId,
+        file: file,
+      );
+      if (!mounted) return;
+      setState(() {
+        _files = _files.where((item) => item.id != file.id).toList();
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('파일을 삭제했습니다.')));
+    } catch (error, stackTrace) {
+      debugPrint('Failed to delete project file: $error\n$stackTrace');
+      if (!mounted) return;
+      setState(() {
+        _filesErrorMessage = '파일을 삭제하지 못했습니다. 다시 시도해주세요.';
+      });
+    }
+  }
+
+  String _contentTypeForFile(PlatformFile file) {
+    return lookupMimeType(file.name) ?? 'application/octet-stream';
+  }
+
   void _selectProject(String projectId) {
     if (_selectedProjectId == projectId) return;
     setState(() {
       _selectedProjectId = projectId;
       _tasks = const <Task>[];
+      _notes = const <ProjectNote>[];
+      _files = const <ProjectFile>[];
+      _notesErrorMessage = null;
+      _filesErrorMessage = null;
     });
     _loadTasksForProject(projectId);
+    _loadProjectOverview(projectId);
   }
 
   Future<void> _loadTasksForProject(String projectId) async {
@@ -306,9 +565,9 @@ class _ProjectsForGroupState extends State<ProjectsForGroup> {
         currentUserId: userId,
       );
       if (!mounted) return '화면 상태가 유효하지 않습니다.';
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('새 태스크가 생성되었습니다.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('새 태스크가 생성되었습니다.')));
       await _loadTasksForProject(projectId);
       return null;
     } catch (error, stackTrace) {
@@ -327,23 +586,24 @@ class _ProjectsForGroupState extends State<ProjectsForGroup> {
     }
     await showCreateTaskDialog(
       context: context,
-      onSubmit: ({
-        required String title,
-        String? description,
-        String? assigneeId,
-        required TaskStatus status,
-        required TaskPriority priority,
-        DateTime? dueDate,
-      }) {
-        return _createTask(
-          title: title,
-          description: description,
-          assigneeId: assigneeId,
-          status: status,
-          priority: priority,
-          dueDate: dueDate,
-        );
-      },
+      onSubmit:
+          ({
+            required String title,
+            String? description,
+            String? assigneeId,
+            required TaskStatus status,
+            required TaskPriority priority,
+            DateTime? dueDate,
+          }) {
+            return _createTask(
+              title: title,
+              description: description,
+              assigneeId: assigneeId,
+              status: status,
+              priority: priority,
+              dueDate: dueDate,
+            );
+          },
     );
   }
 
@@ -420,7 +680,11 @@ class _ProjectsForGroupState extends State<ProjectsForGroup> {
             ),
             const SizedBox(height: 4),
             Text(
-              '내 역할: ${membershipRole == null ? '확인 중' : membershipRole == Role.owner ? 'Owner' : 'Member'}',
+              '내 역할: ${membershipRole == null
+                  ? '확인 중'
+                  : membershipRole == Role.owner
+                  ? 'Owner'
+                  : 'Member'}',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -462,6 +726,25 @@ class _ProjectsForGroupState extends State<ProjectsForGroup> {
                     project: selectedProject,
                     hasAnyProject: hasProjects,
                     tasks: visibleTasks,
+                    notes: _notes,
+                    isLoadingNotes: _isLoadingNotes,
+                    notesErrorMessage: _notesErrorMessage,
+                    onCreateNote: () {
+                      _showCreateNoteDialog();
+                    },
+                    onDeleteNote: (note) {
+                      _deleteProjectNote(note);
+                    },
+                    files: _files,
+                    isLoadingFiles: _isLoadingFiles,
+                    isUploadingFile: _isUploadingFile,
+                    filesErrorMessage: _filesErrorMessage,
+                    onUploadFile: () {
+                      _pickAndUploadFile();
+                    },
+                    onDeleteFile: (file) {
+                      _deleteProjectFile(file);
+                    },
                     isLoadingTasks: _isLoadingTasks,
                     taskErrorMessage: _taskErrorMessage,
                     filterState: _taskFilters,
@@ -478,7 +761,9 @@ class _ProjectsForGroupState extends State<ProjectsForGroup> {
                     onStatusChanged: (value) {
                       setState(() {
                         if (value == null) {
-                          _taskFilters = _taskFilters.copyWith(clearStatus: true);
+                          _taskFilters = _taskFilters.copyWith(
+                            clearStatus: true,
+                          );
                         } else {
                           _taskFilters = _taskFilters.copyWith(status: value);
                         }
@@ -487,7 +772,9 @@ class _ProjectsForGroupState extends State<ProjectsForGroup> {
                     onPriorityChanged: (value) {
                       setState(() {
                         if (value == null) {
-                          _taskFilters = _taskFilters.copyWith(clearPriority: true);
+                          _taskFilters = _taskFilters.copyWith(
+                            clearPriority: true,
+                          );
                         } else {
                           _taskFilters = _taskFilters.copyWith(priority: value);
                         }

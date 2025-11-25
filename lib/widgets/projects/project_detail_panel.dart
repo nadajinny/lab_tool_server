@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../controllers/project_task_controller.dart';
 import '../../models/project.dart';
+import '../../models/project_file.dart';
+import '../../models/project_note.dart';
 import '../../models/task.dart';
+import 'project_overview_section.dart';
 import 'task_filter_panel.dart';
 import 'task_table.dart';
 
@@ -12,6 +15,17 @@ class ProjectDetailPanel extends StatelessWidget {
     required this.project,
     required this.hasAnyProject,
     required this.tasks,
+    required this.notes,
+    required this.isLoadingNotes,
+    required this.notesErrorMessage,
+    required this.onCreateNote,
+    required this.onDeleteNote,
+    required this.files,
+    required this.isLoadingFiles,
+    required this.isUploadingFile,
+    required this.filesErrorMessage,
+    required this.onUploadFile,
+    required this.onDeleteFile,
     required this.isLoadingTasks,
     required this.taskErrorMessage,
     required this.filterState,
@@ -32,6 +46,17 @@ class ProjectDetailPanel extends StatelessWidget {
   final Project? project;
   final bool hasAnyProject;
   final List<Task> tasks;
+  final List<ProjectNote> notes;
+  final bool isLoadingNotes;
+  final String? notesErrorMessage;
+  final VoidCallback onCreateNote;
+  final ValueChanged<ProjectNote> onDeleteNote;
+  final List<ProjectFile> files;
+  final bool isLoadingFiles;
+  final bool isUploadingFile;
+  final String? filesErrorMessage;
+  final VoidCallback onUploadFile;
+  final ValueChanged<ProjectFile> onDeleteFile;
   final bool isLoadingTasks;
   final String? taskErrorMessage;
   final ProjectTaskFilterState filterState;
@@ -52,16 +77,10 @@ class ProjectDetailPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     if (!hasAnyProject) {
-      return _buildPlaceholder(
-        theme,
-        '프로젝트를 생성하면 이 영역에서 태스크를 관리할 수 있습니다.',
-      );
+      return _buildPlaceholder(theme, '프로젝트를 생성하면 이 영역에서 태스크를 관리할 수 있습니다.');
     }
     if (project == null) {
-      return _buildPlaceholder(
-        theme,
-        '태스크를 조회할 프로젝트를 좌측에서 선택해주세요.',
-      );
+      return _buildPlaceholder(theme, '태스크를 조회할 프로젝트를 좌측에서 선택해주세요.');
     }
 
     return Column(
@@ -80,13 +99,6 @@ class ProjectDetailPanel extends StatelessWidget {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  if (project!.description.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      project!.description,
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -104,6 +116,21 @@ class ProjectDetailPanel extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
+        ProjectOverviewSection(
+          project: project!,
+          notes: notes,
+          isLoadingNotes: isLoadingNotes,
+          notesErrorMessage: notesErrorMessage,
+          onAddNote: onCreateNote,
+          onDeleteNote: onDeleteNote,
+          files: files,
+          isLoadingFiles: isLoadingFiles,
+          isUploadingFile: isUploadingFile,
+          filesErrorMessage: filesErrorMessage,
+          onUploadFile: onUploadFile,
+          onDeleteFile: onDeleteFile,
+        ),
+        const SizedBox(height: 24),
         TaskFilterPanel(
           filterState: filterState,
           sortField: sortField,
